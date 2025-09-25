@@ -1,5 +1,4 @@
 {
-   // "build": { "dockerfile": "Dockerfile" },
     "image": "mcr.microsoft.com/devcontainers/base:bookworm",
     "hostRequirements": {
        "cpus": 4,
@@ -27,7 +26,9 @@
             },
             "extensions": [
                "mathematic.vscode-pdf",
-               "vstirbu.vscode-mermaid-preview"
+               "vstirbu.vscode-mermaid-preview",
+               "ms-python.python",
+               "ms-toolsai.jupyter"
             ]
         }
     },
