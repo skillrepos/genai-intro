@@ -32,5 +32,6 @@
             ]
         }
     },
+    "forwardPorts": [7860, 11434],
     "postCreateCommand": "bash -i scripts/pysetup.sh py_env"
 }
