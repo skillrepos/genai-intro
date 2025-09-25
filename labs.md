@@ -1,7 +1,7 @@
-# Generative AI for Developers Deep Dive
+# Generative AI for Developers - Intro
 ## Understanding key Gen AI concepts - full-day workshop
 ## Session labs 
-## Revision 5.6 - 07/12/25
+## Revision 1.0 - 09/25/25
 
 **Follow the startup instructions in the README.md file IF NOT ALREADY DONE!**
 
@@ -461,11 +461,213 @@ Tell me about the Southern office
 
 ![Running the updated RAG agent](./images/gaidd94.png?raw=true "Running the updated RAG agent") 
 
+
+
+**Lab 9 - Creating an AI App**
+
+**Purpose: In this lab, we’ll create an AI app that demonstrates many of the concepts we've been discussing**
+
+1. **Create folder**
+   ```bash
+   mkdir spec2test && cd spec2test
+   ```
+
+2. **Create and install requirements**
+   ```bash
+   cat > requirements-codespace.txt <<EOF
+   openai>=1.37.0
+   streamlit>=1.37.0
+   gradio>=4.42.0
+   python-dotenv>=1.0.1
+   EOF
+
+   pip install -r requirements-codespace.txt
+   ```
+
+3. **Create `prompt_template.py`**
+   ```python
+   SYSTEM_PROMPT = """You are an expert QA engineer.
+   You write clear, concise test cases from a short requirement or user story.
+   You always include: (1) Positive cases (2) Negative cases (3) Edge cases.
+   Return numbered lists. Keep each test <= 20 words."""
+
+   TASK_PROMPT = """Requirement:
+   {requirement}
+
+   Constraints:
+   - Max 8 test cases total (3 positive, 3 negative, 2 edge).
+   - Use format:
+   Positive:
+   1) ...
+   2) ...
+   3) ...
+
+   Negative:
+   1) ...
+   2) ...
+   3) ...
+
+   Edge:
+   1) ...
+   2) ...
+
+   Ensure clarity and business relevance. No extra commentary."""
+   ```
+
+4. **Create `inference.py`**
+   ```python
+   import os
+   from typing import Literal, Optional, Dict, List
+   try:
+       from openai import OpenAI
+   except:
+       OpenAI = None
+   try:
+       from transformers import pipeline
+   except:
+       pipeline = None
+
+   BackendType = Literal["ollama", "transformers"]
+   DEFAULT_TRANSFORMERS_MODEL = os.environ.get("HF_MODEL_NAME", "Qwen/Qwen2.5-0.5B-Instruct")
+
+   def build_messages(system_prompt, task_prompt):
+       return [{"role": "system", "content": system_prompt},
+               {"role": "user", "content": task_prompt}]
+
+   class OllamaAdapter:
+       def __init__(self, model="llama3.2", base_url="http://localhost:11434/v1", api_key="ollama"):
+           self.client = OpenAI(base_url=base_url, api_key=api_key)
+           self.model = model
+       def generate(self, messages, temperature=0.3, max_tokens=512):
+           response = self.client.chat.completions.create(
+               model=self.model,
+               messages=messages,
+               temperature=temperature,
+               max_tokens=max_tokens,
+           )
+           return response.choices[0].message.content.strip()
+
+   class TransformersAdapter:
+       def __init__(self, model_name=None):
+           self.pipe = pipeline("text-generation", model=model_name or DEFAULT_TRANSFORMERS_MODEL, trust_remote_code=True)
+       def generate(self, messages, temperature=0.3, max_tokens=512):
+           sys = "".join([m["content"] for m in messages if m["role"]=="system"])
+           usr = "".join([m["content"] for m in messages if m["role"]=="user"])
+           prompt = f"{sys}\nUser:\n{usr}\nAssistant:"
+           return self.pipe(prompt, max_new_tokens=max_tokens, temperature=temperature)[0]["generated_text"].split("Assistant:",1)[-1].strip()
+
+   def get_backend(backend):
+       return OllamaAdapter() if backend == "ollama" else TransformersAdapter()
+
+   def postprocess(text): return text.strip()
+   ```
+
+5. **Create `cli.py`**
+   ```python
+   import argparse
+   from prompt_template import SYSTEM_PROMPT, TASK_PROMPT
+   from inference import get_backend, build_messages, postprocess
+
+   def main():
+       p = argparse.ArgumentParser()
+       p.add_argument("requirement")
+       p.add_argument("--backend", default="ollama", choices=["ollama","transformers"])
+       args = p.parse_args()
+       backend = get_backend(args.backend)
+       messages = build_messages(SYSTEM_PROMPT, TASK_PROMPT.format(requirement=args.requirement))
+       result = backend.generate(messages)
+       print("\n=== Generated Test Cases ===\n")
+       print(postprocess(result))
+
+   if __name__ == "__main__":
+       main()
+   ```
+
+6. **Create `streamlit_app.py`**
+   ```python
+   import streamlit as st
+   from prompt_template import SYSTEM_PROMPT, TASK_PROMPT
+   from inference import get_backend, build_messages, postprocess
+
+   st.set_page_config(page_title="Spec2Test")
+   st.title("Spec2Test — Requirements → Test Cases")
+
+   req = st.text_area("Requirement", "As a user, I can reset my password via email.")
+   backend = st.selectbox("Backend", ["ollama", "transformers"])
+   if st.button("Generate"):
+       adapter = get_backend(backend)
+       messages = build_messages(SYSTEM_PROMPT, TASK_PROMPT.format(requirement=req))
+       output = adapter.generate(messages)
+       st.code(postprocess(output), language="markdown")
+   ```
+
+7. **Test CLI**
+   ```bash
+   python cli.py "As a user, I can reset my password via email."
+   ```
+
+8. **Run Streamlit UI**
+   ```bash
+   streamlit run streamlit_app.py --server.port 7860
+   ```
+
 <p align="center">
 **[END OF LAB]**
 </p>
 </br></br>
 
+**Lab 10 - Deploying to Hugging Face Spaces**
+
+**Purpose: In this lab, we’ll see how to deploy and host our app in a Hugging Face space**
+
+1. **Create `requirements-spaces.txt`**
+   ```bash
+   cat > requirements-spaces.txt <<EOF
+   transformers>=4.44.0
+   torch>=2.2.0
+   accelerate>=0.33.0
+   tokenizers>=0.19.1
+   streamlit>=1.37.0
+   gradio>=4.42.0
+   python-dotenv>=1.0.1
+   EOF
+   ```
+
+2. **Create `README.md`**
+   ```markdown
+   # Spec2Test — Requirements → Test Cases (HF Space)
+
+   Enter a user story or requirement and generate test cases:
+   - Positive
+   - Negative
+   - Edge
+
+   - Backend: Transformers
+   - Model: Qwen/Qwen2.5-0.5B-Instruct (or set `HF_MODEL_NAME`)
+   ```
+
+3. **Push to a new Space or upload files**
+   - Include: `inference.py`, `prompt_template.py`, `streamlit_app.py`, `requirements-spaces.txt`, `README.md`
+
+4. **In Space Settings > App File**, set:
+   - `streamlit_app.py`
+
+5. **(Optional)** Set a variable:
+   - Key: `HF_MODEL_NAME`
+   - Value: e.g. `TinyLlama/TinyLlama-1.1B-Chat-v1.0`
+
+6. **Wait for build** to finish (automatically installs dependencies)
+
+7. **Test the app**
+   - Paste a requirement
+   - Select Backend = `transformers`
+   - Click **Generate**
+
+8. **Share the Space URL with your class**
+
+---
+
+## Done!
 </br></br>
 <p align="center">
 **THANKS!**
